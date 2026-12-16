@@ -1,0 +1,35 @@
+# Copy to config.yaml. No secrets go in this file:
+#   PAPERLESS_TOKEN env var, or: statement-sync set-secret paperless:token
+#   Bank logins (only if autofill_login is on): statement-sync set-secret schwab:username / schwab:password
+
+# home: ~/.statement-sync        # browser profiles, downloaded PDFs, state db, debug snapshots
+browser_channel: chrome          # use your installed Google Chrome (banks flag bundled Chromium more)
+headless: false
+login_timeout_seconds: 300
+
+paperless:
+  url: http://localhost:8000     # or set PAPERLESS_URL
+  mode: api                      # api | consume_dir
+  # consume_dir: /path/to/paperless/consume   # used when mode: consume_dir (no token needed)
+  document_type: Statement
+  tags: [statement, auto-imported]
+
+# Only the institutions listed here run. Remove a line to skip it.
+institutions:
+  betterment: {}
+  wealthfront: {}
+  schwab: {}
+  fidelity: {}
+  smith_barney: {}               # Morgan Stanley Online; set statements_url once you find the page
+  vanguard: {}
+  charter_oak: {}                # set statements_url to the eStatements page
+  coinbase: {}
+  capital_one: {}                # set statements_url to a card's "View statements" page
+  citi: {}
+  # Example of overrides, no code change needed:
+  # schwab:
+  #   statements_url: https://client.schwab.com/app/accounts/statements/
+  #   statement_link_selector: "a[href*='statement']"
+  #   tags: [brokerage]
+  #   autofill_login: true
+  #   max_new_per_run: 50
