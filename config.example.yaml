@@ -7,12 +7,22 @@ browser_channel: chrome          # use your installed Google Chrome (banks flag 
 headless: false
 login_timeout_seconds: 300
 
+# What to download. Any of: statement, tax, confirmation (trade confirms), disclosure
+# (prospectuses, privacy notices, agreements, fee schedules). Per-institution override below.
+document_kinds: [statement]
+# document_kinds: [statement, tax, disclosure]
+
 paperless:
   url: http://localhost:8000     # or set PAPERLESS_URL
   mode: api                      # api | consume_dir
   # consume_dir: /path/to/paperless/consume   # used when mode: consume_dir (no token needed)
-  document_type: Statement
-  tags: [statement, auto-imported]
+  tags: [auto-imported]          # every upload also gets a tag for its kind: statement, tax, ...
+  # Paperless document type per kind (these are the defaults):
+  # document_types:
+  #   statement: Statement
+  #   tax: Tax Form
+  #   confirmation: Trade Confirmation
+  #   disclosure: Disclosure
 
 # Only the institutions listed here run. Remove a line to skip it.
 institutions:
@@ -31,5 +41,6 @@ institutions:
   #   statements_url: https://client.schwab.com/app/accounts/statements/
   #   statement_link_selector: "a[href*='statement']"
   #   tags: [brokerage]
+  #   document_kinds: [statement, tax]
   #   autofill_login: true
   #   max_new_per_run: 50

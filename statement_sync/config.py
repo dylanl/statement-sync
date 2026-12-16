@@ -25,8 +25,15 @@ class PaperlessConfig:
     # Paperless's consume folder instead (no token needed).
     mode: str = "api"
     consume_dir: str | None = None
-    document_type: str | None = "Statement"
-    tags: list[str] = field(default_factory=lambda: ["statement", "auto-imported"])
+    # Paperless document type for each kind of document. Set one to null to skip it.
+    document_types: dict[str, str | None] = field(default_factory=lambda: {
+        "statement": "Statement",
+        "tax": "Tax Form",
+        "confirmation": "Trade Confirmation",
+        "disclosure": "Disclosure",
+    })
+    # Added to every upload. The kind name (statement, tax, ...) is added as a tag too.
+    tags: list[str] = field(default_factory=lambda: ["auto-imported"])
     verify_tls: bool = True
 
 
@@ -39,6 +46,8 @@ class InstitutionOverride:
     tags: list[str] = field(default_factory=list)
     autofill_login: bool = False
     max_new_per_run: int = 50
+    # None = use the top-level document_kinds setting.
+    document_kinds: list[str] | None = None
 
 
 @dataclass
@@ -52,6 +61,12 @@ class Config:
     browser_executable: str | None = None
     headless: bool = False
     login_timeout_seconds: int = 300
+    # Which documents to fetch: statement, tax, confirmation, disclosure.
+    document_kinds: list[str] = field(default_factory=lambda: ["statement"])
+
+    def kinds_for(self, slug: str) -> list[str]:
+        ov = self.institutions.get(slug)
+        return list(ov.document_kinds) if ov and ov.document_kinds else list(self.document_kinds)
 
     @property
     def profiles_dir(self) -> Path:
@@ -98,7 +113,8 @@ def load_config(path: str | Path | None) -> Config:
     cfg = Config()
     if "home" in raw:
         cfg.home = Path(os.path.expanduser(raw["home"]))
-    for key in ("browser_channel", "browser_executable", "headless", "login_timeout_seconds"):
+    for key in ("browser_channel", "browser_executable", "headless", "login_timeout_seconds",
+                "document_kinds"):
         if key in raw:
             setattr(cfg, key, raw[key])
 
@@ -108,7 +124,12 @@ def load_config(path: str | Path | None) -> Config:
             "Don't put the Paperless token in config.yaml. Set PAPERLESS_TOKEN "
             "or run: statement-sync set-secret paperless:token"
         )
-    cfg.paperless = PaperlessConfig(**{k: v for k, v in p.items()})
+    p = dict(p)
+    if "document_type" in p:  # older config name: statements only
+        p.setdefault("document_types", {})["statement"] = p.pop("document_type")
+    if "document_types" in p:
+        p["document_types"] = {**PaperlessConfig().document_types, **(p["document_types"] or {})}
+    cfg.paperless = PaperlessConfig(**p)
     cfg.paperless.url = os.environ.get("PAPERLESS_URL", cfg.paperless.url).rstrip("/")
     cfg.paperless.token = _get_secret("paperless:token", "PAPERLESS_TOKEN")
 
@@ -120,4 +141,15 @@ def load_config(path: str | Path | None) -> Config:
                 f"statement-sync set-secret {slug}:username / {slug}:password"
             )
         cfg.institutions[slug] = InstitutionOverride(**override)
+    validate_kinds(cfg.document_kinds)
+    for ov in cfg.institutions.values():
+        validate_kinds(ov.document_kinds or [])
     return cfg
+
+
+def validate_kinds(kinds) -> None:
+    from .institutions.base import DOC_KINDS
+
+    bad = [k for k in kinds if k not in DOC_KINDS]
+    if bad:
+        raise ValueError(f"Unknown document kind(s) {bad}. Use: {', '.join(DOC_KINDS)}")

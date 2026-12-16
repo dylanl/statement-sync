@@ -88,6 +88,7 @@ class Paperless:
         correspondent: str,
         tags: list[str],
         created: date | None = None,
+        document_type: str | None = None,
     ) -> str:
         """Upload a file. Returns the Paperless task id (or the consume path)."""
         if self.cfg.mode == "consume_dir":
@@ -105,8 +106,8 @@ class Paperless:
         ]
         for t in dict.fromkeys(tags):  # de-dup, keep order
             data.append(("tags", str(self.tag_id(t))))
-        if self.cfg.document_type:
-            data.append(("document_type", str(self.document_type_id(self.cfg.document_type))))
+        if document_type:
+            data.append(("document_type", str(self.document_type_id(document_type))))
         if created:
             data.append(("created", created.isoformat()))
         with open(path, "rb") as f:

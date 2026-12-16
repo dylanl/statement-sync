@@ -5,11 +5,18 @@ import argparse
 import getpass
 import sys
 
-from .config import KEYRING_SERVICE, load_config
+from .config import KEYRING_SERVICE, load_config, validate_kinds
+from .institutions.base import DOC_KINDS
 from .institutions import INSTITUTIONS, get
 from .paperless import Paperless
 from .state import State
 from .sync import browser_page, effective, open_statements, retry_pending, save_debug, sync_institution
+
+
+def _kinds(text: str) -> list[str]:
+    kinds = [k.strip() for k in text.split(",") if k.strip()]
+    validate_kinds(kinds)
+    return kinds
 
 
 def _enabled(cfg, only: list[str]) -> list[str]:
@@ -30,13 +37,16 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("login", help="open a browser so you can log in once (saves the session)")
     p.add_argument("slug")
 
-    p = sub.add_parser("discover", help="log in if needed and list what looks like statements")
+    p = sub.add_parser("discover", help="log in if needed and list documents found on the page")
     p.add_argument("slug")
+    p.add_argument("--kinds", default=",".join(DOC_KINDS),
+                   help="comma list (default: all kinds, so you see everything)")
 
     p = sub.add_parser("sync", help="download new statements and upload to Paperless")
     p.add_argument("slugs", nargs="*")
     p.add_argument("--no-upload", action="store_true", help="download only")
     p.add_argument("--dry-run", action="store_true", help="list, don't download")
+    p.add_argument("--kinds", help="comma list overriding config: statement,tax,confirmation,disclosure")
     p.add_argument("--unattended", action="store_true",
                    help="never wait for a manual login (for cron); skip sites that need one")
 
@@ -83,10 +93,10 @@ def main(argv: list[str] | None = None) -> int:
             if not open_statements(inst, ov, cfg, page, interactive=True):
                 return 1
             d = save_debug(cfg, a.slug, page)
-            refs = inst.find_statements(page)
+            refs = inst.find_statements(page, kinds=_kinds(a.kinds))
             print(f"URL: {page.url}\nSnapshot: {d}\nFound {len(refs)} candidates:")
             for r in refs:
-                print(f"  {r.statement_date or '????-??-??'}  {r.label[:100]}")
+                print(f"  {r.kind:12} {r.statement_date or '????-??-??'}  {r.label[:100]}")
             input("Press Enter to close the browser...")
         return 0
 
@@ -103,7 +113,8 @@ def main(argv: list[str] | None = None) -> int:
         for slug in _enabled(cfg, a.slugs):
             try:
                 st = sync_institution(slug, cfg, state, paperless,
-                                      interactive=not a.unattended, dry_run=a.dry_run)
+                                      interactive=not a.unattended, dry_run=a.dry_run,
+                                      kinds=_kinds(a.kinds) if a.kinds else None)
             except Exception as e:
                 print(f"  [{slug}] error: {e.__class__.__name__}: {e}")
                 st = {"failed": 1}

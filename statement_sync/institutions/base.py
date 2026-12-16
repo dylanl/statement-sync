@@ -66,6 +66,42 @@ class StatementRef:
     frame_index: int
     element_index: int
     statement_date: date | None = None
+    kind: str = "statement"     # statement | tax | confirmation | disclosure
+
+
+DOC_KINDS = ("statement", "tax", "confirmation", "disclosure")
+_TAX_RX = re.compile(
+    r"\b(tax|1099(?:-[a-z]{1,4})?|w-?2|w-?8\w*|5498(?:-[a-z]+)?|1098(?:-[a-z]+)?|k-?1|8949|1042-?s|"
+    r"composite form|cost basis)\b", re.I)
+_CONFIRM_RX = re.compile(r"\b(trade confirm\w*|confirmations?|confirms?)\b", re.I)
+_DISCLOSURE_RX = re.compile(
+    r"\b(prospectus\w*|privacy|disclosures?|agreements?|terms|fee schedule|notices?|annual report|"
+    r"semi-?annual report|shareholder report|form crs|relationship summary|important information|"
+    r"proxy|amendment)\b", re.I)
+_FORM_RX = re.compile(r"\b(1099(?:-[a-z]{1,4})?|w-?2|5498(?:-[a-z]+)?|1098(?:-[a-z]+)?|k-?1|1042-?s)\b", re.I)
+
+
+def classify(text: str) -> str:
+    """Guess what kind of document a row/link is from its text."""
+    if _TAX_RX.search(text or ""):
+        return "tax"
+    if _CONFIRM_RX.search(text or ""):
+        return "confirmation"
+    if _DISCLOSURE_RX.search(text or ""):
+        return "disclosure"
+    return "statement"
+
+
+def tax_form_name(text: str) -> str | None:
+    m = _FORM_RX.search(text or "")
+    return m.group(1).upper() if m else None
+
+
+def tax_year(text: str) -> int | None:
+    years = [int(y) for y in re.findall(r"\b(19\d{2}|20\d{2})\b", text or "")
+             if int(y) <= datetime.now().year]
+    # Forms are issued the year after the tax year, so the earliest year is the tax year.
+    return min(years) if years else None
 
 
 # JavaScript run in each frame: tag candidate elements and return their info.
@@ -75,8 +111,10 @@ _SCAN_JS = r"""
   const els = selector
     ? Array.from(document.querySelectorAll(selector))
     : Array.from(document.querySelectorAll('a, button, [role="button"], [role="link"]'));
-  const want = /(statement|\.pdf|pdf|download|view document|e-?document)/i;
-  const avoid = /(tax|1099|w-?2|w-?8|5498|1098|prospectus|privacy|terms|disclosure|agreement|confirm|help|sign ?out|log ?out|settings|paperless|go paperless|delivery preferences)/i;
+  // Anything that might be a document. Python decides the kind and filters.
+  const want = /(statement|\.pdf|pdf|download|view document|e-?document|tax|1099|w-?2|5498|1098|prospectus|disclosure|notice|agreement|confirm|report)/i;
+  // Site navigation that is never a document.
+  const avoid = /(help|faq|sign ?out|log ?out|settings|go paperless|paperless settings|delivery preferences|contact us|learn more)/i;
   els.forEach((el, i) => {
     const href = el.getAttribute('href') || '';
     const own = [el.innerText, el.getAttribute('aria-label'), el.getAttribute('title'), href]
@@ -167,7 +205,9 @@ class Institution:
             pass
         page.wait_for_timeout(2000)
 
-    def find_statements(self, page: Page, selector: str | None = None) -> list[StatementRef]:
+    def find_statements(self, page: Page, selector: str | None = None,
+                        kinds: tuple[str, ...] | list[str] = ("statement",)) -> list[StatementRef]:
+        """Find downloadable documents of the given kinds on the page."""
         selector = selector or self.statement_link_selector
         refs: list[StatementRef] = []
         seen: set[str] = set()
@@ -183,7 +223,10 @@ class Institution:
                 if key in seen:
                     continue
                 seen.add(key)
-                refs.append(StatementRef(key, label, href, fi, it["idx"], parse_date(label)))
+                kind = classify(f"{label} {it['text']}")
+                if kind not in kinds:
+                    continue
+                refs.append(StatementRef(key, label, href, fi, it["idx"], parse_date(label), kind))
         return refs
 
     def statement_key(self, label: str, href: str | None) -> str:
@@ -207,6 +250,9 @@ class Institution:
                 if r.ok and body[:4] == b"%PDF":
                     tmp.write_bytes(body)
                     return tmp
+                ct = r.headers.get("content-type", "")
+                if ref.kind == "disclosure" and r.ok and "html" in ct:
+                    return None  # an ordinary web page, not a document; don't wait on a click
             except Exception:
                 pass
 

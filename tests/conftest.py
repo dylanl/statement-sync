@@ -13,9 +13,12 @@ BANK_HTML = """<html><body>
  <tr><td>Brokerage ...1234</td><td>January 31, 2026</td><td><a href="/files/jan.pdf">PDF</a></td></tr>
  <tr><td>Brokerage ...1234</td><td>02/28/2026</td><td><a href="/dl?id=feb">Download</a></td></tr>
  <tr><td>Brokerage ...1234</td><td>Mar 2026</td><td><button onclick="window.open('/view/mar')">View statement</button></td></tr>
- <tr><td>Form 1099 Tax document 2025</td><td><a href="/files/tax.pdf">PDF</a></td></tr>
+ <tr><td>2025 Form 1099-B Tax document</td><td>Feb 14, 2026</td><td><a href="/files/tax.pdf">PDF</a></td></tr>
+ <tr><td>Annual privacy notice</td><td>Dec 1, 2025</td><td><a href="/files/privacy-notice.pdf">PDF</a></td></tr>
 </table>
 <a href="/privacy">Privacy policy</a>
+<a href="/help">Help with statements</a>
+<a href="/notice-of-changes">Notice of changes to your account</a>
 </body></html>"""
 
 
@@ -61,6 +64,10 @@ class FakeServer:
                     return self._send(200, BANK_HTML, "text/html")
                 if p == "/files/jan.pdf":
                     return self._send(200, PDF("jan"), "application/pdf")
+                if p == "/files/privacy-notice.pdf":
+                    return self._send(200, PDF("privacy"), "application/pdf")
+                if p in ("/privacy", "/notice-of-changes"):
+                    return self._send(200, "<html>our privacy policy</html>", "text/html")
                 if p == "/files/tax.pdf":
                     return self._send(200, PDF("tax"), "application/pdf")
                 if p == "/dl?id=feb":

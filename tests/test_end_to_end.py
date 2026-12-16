@@ -50,3 +50,32 @@ def test_sync_twice(server, tmp_path):
     os.remove(cfg.state_db)
     st = sync_institution("fakebank", cfg, State(cfg.state_db), pl, interactive=False)
     assert st["duplicates"] == 3 and len(server.documents) == 3
+
+
+@pytest.mark.skipif(not CHROME and not os.environ.get("E2E"), reason="no chromium")
+def test_tax_and_disclosures(server, tmp_path):
+    institutions.INSTITUTIONS["fakebank"] = Institution(
+        slug="fakebank", name="Fake Bank",
+        login_url=server.url + "/login", statements_url=server.url + "/statements")
+    cfg = Config(home=tmp_path, headless=True, browser_channel=None, browser_executable=CHROME,
+                 paperless=PaperlessConfig(url=server.url, token="testtoken"),
+                 login_timeout_seconds=5, document_kinds=["tax", "disclosure"])
+    with browser_page(cfg, "fakebank", headless=True) as page:
+        page.goto(server.url + "/login")
+    state = State(cfg.state_db)
+    st = sync_institution("fakebank", cfg, state, Paperless(cfg.paperless), interactive=False)
+    # 1099 + privacy notice PDF uploaded; "notice of changes" is a web page: skipped, not a failure.
+    assert st["uploaded"] == 2 and st["skipped"] == 1 and st["failed"] == 0, st
+    docs = {d["title"]: d for d in server.documents}
+    assert set(docs) == {"Fake Bank Form 1099-B 2025", "Fake Bank disclosure: Annual privacy notice Dec 1, 2025"}
+    types = {o["id"]: o["name"] for o in server.objects["document_types"]}
+    tags = {str(o["id"]): o["name"] for o in server.objects["tags"]}
+    tax = docs["Fake Bank Form 1099-B 2025"]
+    assert types[int(tax["document_type"])] == "Tax Form"
+    assert {tags[t] for t in tax["tags"]} == {"auto-imported", "tax"}
+    assert "created" not in tax
+    # Statements were not touched.
+    assert not any("statement" in t for t in docs)
+    # Re-run: nothing new, skipped page not retried.
+    st = sync_institution("fakebank", cfg, state, Paperless(cfg.paperless), interactive=False)
+    assert st["uploaded"] == 0 and st["skipped"] == 0 and len(server.documents) == 2
